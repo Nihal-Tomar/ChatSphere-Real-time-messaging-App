@@ -76,17 +76,32 @@ VITE_SOCKET_URL=http://localhost:5000
 
 ## 🛠️ Local Development
 
+You can now orchestrate and run both the client and server concurrently from the root directory:
+
 ```bash
-# Install backend dependencies
-cd server && npm install
+# 1. Install dependencies for the root, client, and server
+npm install
+npm run install-all
 
-# Install frontend dependencies
-cd ../client && npm install
-
-# Start backend (from server/)
+# 2. Start both client and server concurrently
 npm run dev
+```
 
-# Start frontend (from client/)
+### Alternative (Separate Terminals)
+
+If you prefer to run the components in separate terminals:
+
+**Backend:**
+```bash
+cd server
+npm install
+npm run dev
+```
+
+**Frontend:**
+```bash
+cd client
+npm install
 npm run dev
 ```
 
