@@ -25,16 +25,16 @@ A modern, production-ready real-time chat application built with the MERN stack 
 
 ```
 ChatSphere/
-├── server/               # Backend (Node.js + Express)
+├── backend/              # Backend (Node.js + Express)
 │   ├── config/           # DB, Redis, Cloudinary config
 │   ├── controllers/      # Route controllers
-│   ├── middleware/        # Auth, error, rate-limit middleware
+│   ├── middleware/       # Auth, error, rate-limit middleware
 │   ├── models/           # Mongoose models
 │   ├── routes/           # Express routes
 │   ├── socket/           # Socket.IO handlers
 │   ├── utils/            # Helper utilities
 │   └── index.js          # Entry point
-├── client/               # Frontend (React + Vite)
+├── frontend/             # Frontend (React + Vite)
 │   ├── public/
 │   ├── src/
 │   │   ├── api/          # Axios instances & API calls
@@ -54,7 +54,7 @@ ChatSphere/
 
 ## ⚙️ Environment Setup
 
-### Backend (`server/.env`)
+### Backend (`backend/.env`)
 ```env
 PORT=5000
 MONGO_URI=mongodb+srv://<user>:<pass>@cluster.mongodb.net/chatsphere
@@ -68,7 +68,7 @@ CLIENT_URL=http://localhost:5173
 NODE_ENV=development
 ```
 
-### Frontend (`client/.env`)
+### Frontend (`frontend/.env`)
 ```env
 VITE_API_URL=http://localhost:5000/api
 VITE_SOCKET_URL=http://localhost:5000
@@ -76,14 +76,14 @@ VITE_SOCKET_URL=http://localhost:5000
 
 ## 🛠️ Local Development
 
-You can now orchestrate and run both the client and server concurrently from the root directory:
+You can now orchestrate and run both the frontend and backend concurrently from the root directory:
 
 ```bash
-# 1. Install dependencies for the root, client, and server
+# 1. Install dependencies for root, frontend, and backend
 npm install
 npm run install-all
 
-# 2. Start both client and server concurrently
+# 2. Start both frontend and backend concurrently
 npm run dev
 ```
 
@@ -93,22 +93,22 @@ If you prefer to run the components in separate terminals:
 
 **Backend:**
 ```bash
-cd server
+cd backend
 npm install
 npm run dev
 ```
 
 **Frontend:**
 ```bash
-cd client
+cd frontend
 npm install
 npm run dev
 ```
 
 ## 🚢 Deployment
 
-- **Frontend**: Deploy `client/` to Vercel
-- **Backend**: Deploy `server/` to Render or Railway
+- **Frontend**: Deploy `frontend/` to Vercel
+- **Backend**: Deploy `backend/` to Render or Railway
 - **Database**: MongoDB Atlas
 - **Cache**: Redis Cloud / Upstash
 - **Files**: Cloudinary
