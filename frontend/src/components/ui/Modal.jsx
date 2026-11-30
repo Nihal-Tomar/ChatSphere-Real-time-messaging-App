@@ -24,15 +24,15 @@ export default function Modal({ isOpen, onClose, title, children, size = 'md' })
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 16 }}
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: 16 }}
-            transition={{ type: 'spring', duration: 0.3 }}
-            className={`card w-full ${sizeMap[size]} p-6 relative`}
+            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            transition={{ type: 'spring', duration: 0.25 }}
+            className={`w-full ${sizeMap[size]} p-6 rounded-2xl bg-white dark:bg-surface-900 border border-slate-200 dark:border-white/10 shadow-2xl relative`}
           >
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
-              <button onClick={onClose} className="btn-icon" aria-label="Close modal">
+            <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-100 dark:border-white/[0.08]">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">{title}</h2>
+              <button onClick={onClose} className="btn-icon text-slate-400 hover:text-white" aria-label="Close modal">
                 <X size={18} />
               </button>
             </div>

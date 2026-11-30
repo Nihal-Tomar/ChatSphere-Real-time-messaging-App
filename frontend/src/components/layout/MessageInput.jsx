@@ -1,5 +1,5 @@
-import { useState, useRef, useCallback } from 'react';
-import { Send, Paperclip, Smile, X, Mic } from 'lucide-react';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { Send, Paperclip, Smile, X, CornerDownRight, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import EmojiPicker from 'emoji-picker-react';
 import { useSocketStore } from '../../store/socketStore';
@@ -8,31 +8,54 @@ import { useAuthStore } from '../../store/authStore';
 import * as messageApi from '../../api/message.api';
 import toast from 'react-hot-toast';
 
-export default function MessageInput({ chat, onMessageSent }) {
+export default function MessageInput({ chat, replyTo, onCancelReply, onMessageSent }) {
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+
   const fileRef = useRef(null);
+  const textareaRef = useRef(null);
+  const emojiRef = useRef(null);
   const typingTimeout = useRef(null);
+
   const { socket } = useSocketStore();
   const { addMessage } = useChatStore();
   const { user } = useAuthStore();
 
+  // Focus textarea when replying
+  useEffect(() => {
+    if (replyTo && textareaRef.current) {
+      textareaRef.current.focus();
+    }
+  }, [replyTo]);
+
+  // Click outside to close emoji picker
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (emojiRef.current && !emojiRef.current.contains(e.target)) {
+        setShowEmoji(false);
+      }
+    };
+    if (showEmoji) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showEmoji]);
+
   const emitTyping = useCallback(() => {
-    socket?.emit('typing_start', { chatId: chat._id });
+    if (!socket || !chat?._id) return;
+    socket.emit('typing_start', { chatId: chat._id });
     clearTimeout(typingTimeout.current);
     typingTimeout.current = setTimeout(() => {
-      socket?.emit('typing_stop', { chatId: chat._id });
+      socket.emit('typing_stop', { chatId: chat._id });
     }, 2000);
-  }, [socket, chat._id]);
+  }, [socket, chat?._id]);
 
   const handleText = (e) => {
     setText(e.target.value);
     emitTyping();
-    // Auto-resize textarea
+    // Auto-resize
     e.target.style.height = 'auto';
     e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px';
   };
@@ -40,21 +63,32 @@ export default function MessageInput({ chat, onMessageSent }) {
   const handleFile = (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    if (f.size > 25 * 1024 * 1024) { toast.error('File must be under 25 MB.'); return; }
+    if (f.size > 25 * 1024 * 1024) {
+      return toast.error('File size cannot exceed 25 MB.');
+    }
     setFile(f);
-    if (f.type.startsWith('image/')) setPreview(URL.createObjectURL(f));
-    else setPreview(null);
+    if (f.type.startsWith('image/')) {
+      setPreview(URL.createObjectURL(f));
+    } else {
+      setPreview(null);
+    }
   };
 
-  const removeFile = () => { setFile(null); setPreview(null); fileRef.current.value = ''; };
+  const removeFile = () => {
+    setFile(null);
+    setPreview(null);
+    if (fileRef.current) fileRef.current.value = '';
+  };
 
   const send = async () => {
     if ((!text.trim() && !file) || sending) return;
     setSending(true);
+
     try {
       const fd = new FormData();
       fd.append('chatId', chat._id);
       if (text.trim()) fd.append('content', text.trim());
+      if (replyTo?._id) fd.append('replyTo', replyTo._id);
       if (file) fd.append('file', file);
 
       const { data } = await messageApi.sendMessage(fd, (event) => {
@@ -63,12 +97,18 @@ export default function MessageInput({ chat, onMessageSent }) {
           setUploadProgress(percent);
         }
       });
+
       addMessage(chat._id, data.data.message);
       setText('');
-      setFile(null);
-      setPreview(null);
+      removeFile();
+      onCancelReply?.();
       setUploadProgress(0);
-      if (fileRef.current) fileRef.current.value = '';
+
+      // Reset textarea height
+      if (textareaRef.current) {
+        textareaRef.current.style.height = 'auto';
+      }
+
       socket?.emit('typing_stop', { chatId: chat._id });
       onMessageSent?.();
     } catch (err) {
@@ -79,104 +119,148 @@ export default function MessageInput({ chat, onMessageSent }) {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
   };
 
   const onEmojiClick = (emojiData) => {
     setText((prev) => prev + emojiData.emoji);
-    setShowEmoji(false);
+    if (textareaRef.current) textareaRef.current.focus();
   };
 
   return (
-    <div className="px-4 py-3 bg-white dark:bg-surface-800 border-t border-slate-100 dark:border-slate-700 flex-shrink-0">
-      {/* File preview */}
+    <div className="relative px-4 py-3 bg-surface-900 border-t border-white/[0.08] flex-shrink-0">
+      {/* Reply Preview Bar */}
       <AnimatePresence>
-        {file && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-            className="mb-3 flex items-center gap-3 p-2.5 bg-slate-50 dark:bg-surface-700 rounded-xl border border-slate-200 dark:border-slate-600">
-            {preview ? (
-              <img src={preview} alt="preview" className="w-12 h-12 rounded-lg object-cover flex-shrink-0" />
-            ) : (
-              <div className="w-12 h-12 rounded-lg bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center flex-shrink-0 text-xl">📎</div>
-            )}
-            <div className="flex-1 min-w-0 relative">
-              <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{file.name}</p>
-              <p className="text-xs text-slate-400">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
-              {sending && uploadProgress > 0 && (
-                <div className="absolute -bottom-2 left-0 right-0 h-1 bg-slate-200 dark:bg-slate-600 rounded-full overflow-hidden">
-                  <motion.div 
-                    className="h-full bg-primary-500" 
-                    initial={{ width: 0 }} 
-                    animate={{ width: `${uploadProgress}%` }} 
-                  />
-                </div>
-              )}
+        {replyTo && (
+          <motion.div
+            initial={{ opacity: 0, y: 10, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: 'auto' }}
+            exit={{ opacity: 0, y: 10, height: 0 }}
+            className="mb-2.5 flex items-center justify-between p-2.5 rounded-xl bg-primary-950/40 border border-primary-500/20 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <CornerDownRight size={14} className="text-primary-400 flex-shrink-0" />
+              <div className="min-w-0">
+                <span className="font-semibold text-primary-300">
+                  Replying to {replyTo.sender?.displayName || 'User'}:
+                </span>{' '}
+                <span className="text-slate-400 truncate inline-block max-w-[300px] align-bottom">
+                  {replyTo.content || (replyTo.attachments?.length ? 'Attachment' : 'Message')}
+                </span>
+              </div>
             </div>
-            <button onClick={removeFile} disabled={sending} className="btn-icon text-slate-400 hover:text-red-500 flex-shrink-0 disabled:opacity-50"><X size={16} /></button>
+            <button
+              onClick={onCancelReply}
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            >
+              <X size={14} />
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Input row */}
-      <div className="flex items-end gap-2">
-        {/* Emoji */}
-        <div className="relative flex-shrink-0">
-          <button onClick={() => setShowEmoji(!showEmoji)} className="btn-icon mb-0.5" title="Emoji">
-            <Smile size={20} />
-          </button>
-          <AnimatePresence>
-            {showEmoji && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.9, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                className="absolute bottom-12 left-0 z-30 shadow-2xl rounded-2xl overflow-hidden"
-              >
-                <EmojiPicker onEmojiClick={onEmojiClick} theme="dark" height={380} width={320} searchDisabled={false} />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+      {/* File Preview Bar */}
+      <AnimatePresence>
+        {file && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mb-2.5 flex items-center justify-between p-2.5 rounded-xl bg-surface-850 border border-white/10"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              {preview ? (
+                <img src={preview} alt="preview" className="w-12 h-12 rounded-lg object-cover flex-shrink-0 border border-white/10" />
+              ) : (
+                <div className="w-12 h-12 rounded-lg bg-primary-500/10 text-primary-400 flex items-center justify-center flex-shrink-0 text-lg">
+                  📎
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white truncate max-w-[200px] sm:max-w-xs">{file.name}</p>
+                <p className="text-[11px] text-slate-400">{Math.round(file.size / 1024)} KB</p>
+                {uploadProgress > 0 && uploadProgress < 100 && (
+                  <div className="w-32 h-1.5 bg-white/10 rounded-full mt-1 overflow-hidden">
+                    <div className="h-full bg-primary-500 transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={removeFile}
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            >
+              <X size={16} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-        {/* File attach */}
-        <button onClick={() => fileRef.current?.click()} className="btn-icon flex-shrink-0 mb-0.5" title="Attach file">
-          <Paperclip size={19} />
+      {/* Main Composer Box */}
+      <div className="flex items-end gap-2 bg-surface-950 border border-white/10 rounded-2xl p-1.5 focus-within:border-primary-500/50 focus-within:ring-2 focus-within:ring-primary-500/20 transition-all">
+        {/* Attachment button */}
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className="btn-icon text-slate-400 hover:text-white p-2.5 rounded-xl"
+          title="Attach file or photo"
+        >
+          <Paperclip size={18} />
         </button>
-        <input ref={fileRef} type="file" className="hidden" onChange={handleFile}
-          accept="image/*,application/pdf,.doc,.docx,.txt,audio/*,video/*" />
+        <input ref={fileRef} type="file" onChange={handleFile} className="hidden" />
 
-        {/* Text area */}
-        <div className="flex-1 bg-slate-50 dark:bg-surface-700 border border-slate-200 dark:border-slate-600 rounded-2xl px-4 py-2.5 flex items-end gap-2">
-          <textarea
-            value={text}
-            onChange={handleText}
-            onKeyDown={handleKeyDown}
-            placeholder="Type a message…"
-            rows={1}
-            className="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-none focus:outline-none leading-relaxed max-h-40"
-            style={{ minHeight: '24px' }}
-          />
+        {/* Text input */}
+        <textarea
+          ref={textareaRef}
+          value={text}
+          onChange={handleText}
+          onKeyDown={handleKeyDown}
+          rows={1}
+          placeholder={`Message ${chat?.isGroup ? chat.name : 'here'}... (Enter to send, Shift+Enter for new line)`}
+          className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 py-2 resize-none focus:outline-none min-h-[38px] max-h-[160px] leading-relaxed"
+        />
+
+        {/* Emoji Button */}
+        <div className="relative" ref={emojiRef}>
+          <button
+            type="button"
+            onClick={() => setShowEmoji(!showEmoji)}
+            className="btn-icon text-slate-400 hover:text-white p-2.5 rounded-xl"
+            title="Emoji picker"
+          >
+            <Smile size={18} />
+          </button>
+
+          {showEmoji && (
+            <div className="absolute bottom-12 right-0 z-50 shadow-2xl">
+              <EmojiPicker
+                onEmojiClick={onEmojiClick}
+                theme="dark"
+                lazyLoadEmojis
+                searchPlaceHolder="Search emoji..."
+                previewConfig={{ showPreview: false }}
+              />
+            </div>
+          )}
         </div>
 
-        {/* Send / Mic */}
-        <motion.button
-          whileTap={{ scale: 0.9 }}
+        {/* Send Button */}
+        <button
+          type="button"
           onClick={send}
-          disabled={sending || (!text.trim() && !file)}
-          className={`flex-shrink-0 mb-0.5 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 ${
-            text.trim() || file
-              ? 'bg-primary-600 hover:bg-primary-700 text-white shadow-lg shadow-primary-900/30'
-              : 'bg-slate-100 dark:bg-slate-700 text-slate-400'
-          }`}
+          disabled={(!text.trim() && !file) || sending}
+          className="btn-primary p-2.5 rounded-xl disabled:opacity-40"
+          title="Send message"
         >
           {sending ? (
-            <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-          ) : text.trim() || file ? (
-            <Send size={17} />
+            <Loader2 size={18} className="animate-spin" />
           ) : (
-            <Mic size={17} />
+            <Send size={18} />
           )}
-        </motion.button>
+        </button>
       </div>
     </div>
   );

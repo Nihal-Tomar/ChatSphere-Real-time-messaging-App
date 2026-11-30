@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Search, Users, MessageSquare } from 'lucide-react';
+import { Search, Users, MessageSquare, Plus, Check, Loader2 } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Avatar from '../ui/Avatar';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -15,18 +15,36 @@ export default function NewChatModal({ isOpen, onClose, onSelectChat }) {
   const [selected, setSelected] = useState([]);
   const [groupName, setGroupName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [searching, setSearching] = useState(false);
   const { addOrUpdateChat } = useChatStore();
-  const debouncedQ = useDebounce(query, 350);
+  const debouncedQ = useDebounce(query, 300);
 
   const search = async () => {
-    if (!debouncedQ) return setResults([]);
+    if (!debouncedQ.trim()) return setResults([]);
+    setSearching(true);
     try {
-      const { data } = await searchUsers(debouncedQ);
+      const { data } = await searchUsers(debouncedQ.trim());
       setResults(data.data.users);
-    } catch { setResults([]); }
+    } catch {
+      setResults([]);
+    } finally {
+      setSearching(false);
+    }
   };
 
-  useEffect(() => { search(); }, [debouncedQ]);
+  useEffect(() => {
+    search();
+  }, [debouncedQ]);
+
+  // Reset state on open
+  useEffect(() => {
+    if (isOpen) {
+      setQuery('');
+      setResults([]);
+      setSelected([]);
+      setGroupName('');
+    }
+  }, [isOpen]);
 
   const startDM = async (u) => {
     setLoading(true);
@@ -36,82 +54,178 @@ export default function NewChatModal({ isOpen, onClose, onSelectChat }) {
       onSelectChat(data.data.chat);
       onClose();
     } catch (err) {
-      toast.error('Could not open chat.');
-    } finally { setLoading(false); }
+      toast.error(err?.response?.data?.error || 'Could not start conversation.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const createGroup = async () => {
-    if (!groupName.trim()) return toast.error('Enter a group name.');
-    if (selected.length < 2) return toast.error('Select at least 2 members.');
+    if (!groupName.trim()) return toast.error('Please enter a group name.');
+    if (selected.length < 2) return toast.error('Please select at least 2 other members.');
+
     setLoading(true);
     try {
-      const { data } = await createGroupChat({ name: groupName, participantIds: selected.map((u) => u._id) });
+      const { data } = await createGroupChat({
+        name: groupName.trim(),
+        participantIds: selected.map((u) => u._id),
+      });
       addOrUpdateChat(data.data.chat);
       onSelectChat(data.data.chat);
       onClose();
-    } catch { toast.error('Could not create group.'); }
-    finally { setLoading(false); }
+      toast.success('Group created successfully!');
+    } catch (err) {
+      toast.error(err?.response?.data?.error || 'Could not create group.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const toggleSelect = (u) => setSelected((s) => s.find((x) => x._id === u._id) ? s.filter((x) => x._id !== u._id) : [...s, u]);
+  const toggleSelect = (u) => {
+    setSelected((prev) =>
+      prev.find((x) => x._id === u._id)
+        ? prev.filter((x) => x._id !== u._id)
+        : [...prev, u]
+    );
+  };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="New Conversation" size="md">
-      {/* Tabs */}
-      <div className="flex bg-slate-100 dark:bg-surface-700 rounded-xl p-1 mb-4">
-        {[{ id: 'dm', icon: <MessageSquare size={14} />, label: 'Direct Message' }, { id: 'group', icon: <Users size={14} />, label: 'Group Chat' }].map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-all ${tab === t.id ? 'bg-white dark:bg-surface-600 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500'}`}>
-            {t.icon}{t.label}
+      {/* Mode Switcher Tabs */}
+      <div className="flex bg-surface-950 p-1 rounded-xl mb-4 border border-white/10">
+        {[
+          { id: 'dm', icon: <MessageSquare size={14} />, label: 'Direct Message' },
+          { id: 'group', icon: <Users size={14} />, label: 'Group Channel' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
+              tab === t.id
+                ? 'bg-primary-600 text-white shadow-md shadow-primary-900/50'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {t.icon}
+            <span>{t.label}</span>
           </button>
         ))}
       </div>
 
+      {/* Group Name input */}
       {tab === 'group' && (
-        <input value={groupName} onChange={(e) => setGroupName(e.target.value)}
-          placeholder="Group name…" className="input mb-3" />
+        <div className="mb-3 space-y-1">
+          <label className="text-xs font-medium text-slate-300">Group Name</label>
+          <input
+            value={groupName}
+            onChange={(e) => setGroupName(e.target.value)}
+            placeholder="e.g. Frontend Engineering, Product Design"
+            className="input text-xs"
+          />
+        </div>
       )}
 
+      {/* Search Users Input */}
       <div className="relative mb-3">
-        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input value={query} onChange={(e) => { setQuery(e.target.value); search(); }}
-          placeholder="Search people…" className="input pl-9 text-sm" />
+        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search by username or display name..."
+          className="input pl-9 text-xs"
+        />
+        {searching && (
+          <Loader2 size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-primary-400 animate-spin" />
+        )}
       </div>
 
+      {/* Group Selected Chips */}
       {tab === 'group' && selected.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-3">
+        <div className="flex flex-wrap gap-1.5 mb-3 p-2 rounded-xl bg-white/[0.02] border border-white/5 max-h-24 overflow-y-auto">
           {selected.map((u) => (
-            <span key={u._id} onClick={() => toggleSelect(u)}
-              className="flex items-center gap-1.5 bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 rounded-full px-3 py-1 text-xs font-medium cursor-pointer hover:bg-primary-200">
-              {u.displayName} ×
+            <span
+              key={u._id}
+              onClick={() => toggleSelect(u)}
+              className="inline-flex items-center gap-1.5 bg-primary-500/20 border border-primary-500/30 text-primary-300 rounded-full px-2.5 py-0.5 text-xs font-medium cursor-pointer hover:bg-primary-500/30 transition-colors"
+            >
+              {u.displayName}
+              <span className="text-[10px] opacity-75">✕</span>
             </span>
           ))}
         </div>
       )}
 
-      <div className="space-y-1 max-h-60 overflow-y-auto">
-        {results.length === 0 && query && <p className="text-center text-sm text-slate-400 py-4">No users found</p>}
+      {/* Results List */}
+      <div className="space-y-1 max-h-60 overflow-y-auto pr-1">
+        {results.length === 0 && query && !searching && (
+          <p className="text-center text-xs text-slate-500 py-6">
+            No users found matching "{query}".
+          </p>
+        )}
+
+        {results.length === 0 && !query && (
+          <div className="text-center text-xs text-slate-500 py-6 space-y-1">
+            <p>Type a name to search ChatSphere users</p>
+            <p className="text-[11px] text-slate-600">You can test with: alex_linear, demo, etc.</p>
+          </div>
+        )}
+
         {results.map((u) => {
           const isChosen = selected.find((x) => x._id === u._id);
+
           return (
-            <button key={u._id}
-              onClick={() => tab === 'dm' ? startDM(u) : toggleSelect(u)}
-              className={`flex items-center gap-3 w-full p-2.5 rounded-xl transition-all hover:bg-slate-50 dark:hover:bg-slate-800 ${isChosen ? 'bg-primary-50 dark:bg-primary-900/20' : ''}`}>
-              <Avatar user={u} size="sm" showStatus />
-              <div className="flex-1 text-left">
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{u.displayName}</p>
-                <p className="text-xs text-slate-400">@{u.username}</p>
+            <button
+              key={u._id}
+              type="button"
+              onClick={() => (tab === 'dm' ? startDM(u) : toggleSelect(u))}
+              disabled={loading}
+              className={`flex items-center justify-between w-full p-2.5 rounded-xl transition-all text-left ${
+                isChosen
+                  ? 'bg-primary-500/15 border border-primary-500/30'
+                  : 'hover:bg-white/[0.05] border border-transparent'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar user={u} size="sm" showStatus />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white truncate">{u.displayName}</p>
+                  <p className="text-[11px] text-slate-400 truncate">@{u.username}</p>
+                </div>
               </div>
-              {tab === 'group' && isChosen && <div className="w-5 h-5 rounded-full bg-primary-600 flex items-center justify-center text-white text-xs">✓</div>}
+
+              {tab === 'group' && (
+                <div
+                  className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${
+                    isChosen
+                      ? 'bg-primary-600 border-primary-500 text-white'
+                      : 'border-white/20 text-transparent'
+                  }`}
+                >
+                  <Check size={11} />
+                </div>
+              )}
             </button>
           );
         })}
       </div>
 
+      {/* Group Create Submit Button */}
       {tab === 'group' && (
-        <button onClick={createGroup} disabled={loading} className="btn-primary w-full mt-4">
-          {loading ? 'Creating…' : `Create Group${selected.length > 0 ? ` (${selected.length})` : ''}`}
-        </button>
+        <div className="mt-4 pt-3 border-t border-white/[0.08] flex justify-end">
+          <button
+            type="button"
+            onClick={createGroup}
+            disabled={loading || !groupName.trim() || selected.length < 2}
+            className="btn-primary text-xs py-2 px-4"
+          >
+            {loading ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              `Create Group (${selected.length} selected)`
+            )}
+          </button>
+        </div>
       )}
     </Modal>
   );

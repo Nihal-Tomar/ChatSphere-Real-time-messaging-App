@@ -43,6 +43,16 @@ export const useAuthStore = create(
         return data.data.user;
       },
 
+      demoLogin: async () => {
+        const { data } = await authApi.demoLogin();
+        set({
+          user: data.data.user,
+          token: data.data.token,
+          refreshToken: data.data.refreshToken,
+        });
+        return data.data.user;
+      },
+
       logout: async () => {
         try {
           await authApi.logout(get().refreshToken);
