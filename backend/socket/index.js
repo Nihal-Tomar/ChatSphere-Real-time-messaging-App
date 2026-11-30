@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import User from '../models/User.model.js';
 import Chat from '../models/Chat.model.js';
 import { socketAuth } from './socketAuth.js';
@@ -17,12 +18,20 @@ export const initSocketHandlers = (io) => {
     if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
     onlineUsers.get(userId).add(socket.id);
 
-    // Update DB status to online
-    await User.findByIdAndUpdate(userId, { status: 'online', lastSeen: new Date() });
+    // Update DB status to online if connected
+    if (mongoose.connection.readyState === 1) {
+      try {
+        await User.findByIdAndUpdate(userId, { status: 'online', lastSeen: new Date() });
+      } catch { /* silent */ }
+    }
 
     // Join all user's chat rooms
-    const chats = await Chat.find({ participants: userId }).select('_id');
-    chats.forEach((chat) => socket.join(chat._id.toString()));
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const chats = await Chat.find({ participants: userId }).select('_id');
+        chats.forEach((chat) => socket.join(chat._id.toString()));
+      } catch { /* silent */ }
+    }
 
     // Broadcast online status to contacts
     broadcastPresence(io, userId, 'online');
@@ -78,7 +87,11 @@ export const initSocketHandlers = (io) => {
         if (userSockets.size === 0) {
           onlineUsers.delete(userId);
           const now = new Date();
-          await User.findByIdAndUpdate(userId, { status: 'offline', lastSeen: now });
+          if (mongoose.connection.readyState === 1) {
+            try {
+              await User.findByIdAndUpdate(userId, { status: 'offline', lastSeen: now });
+            } catch { /* silent */ }
+          }
           broadcastPresence(io, userId, 'offline', now);
         }
       }
@@ -95,10 +108,16 @@ export const initSocketHandlers = (io) => {
  * Broadcast online/offline status to all rooms the user is part of
  */
 const broadcastPresence = async (io, userId, status, lastSeen = new Date()) => {
-  const chats = await Chat.find({ participants: userId }).select('_id');
-  chats.forEach((chat) => {
-    io.to(chat._id.toString()).emit('presence_update', { userId, status, lastSeen });
-  });
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const chats = await Chat.find({ participants: userId }).select('_id');
+      chats.forEach((chat) => {
+        io.to(chat._id.toString()).emit('presence_update', { userId, status, lastSeen });
+      });
+    } catch { /* silent */ }
+  } else {
+    io.emit('presence_update', { userId, status, lastSeen });
+  }
 };
 
 export const getOnlineUsers = () => [...onlineUsers.keys()];

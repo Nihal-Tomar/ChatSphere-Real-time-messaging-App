@@ -1,12 +1,24 @@
+import mongoose from 'mongoose';
 import Chat from '../models/Chat.model.js';
 import Message from '../models/Message.model.js';
 import User from '../models/User.model.js';
 import ApiError from '../utils/apiError.js';
 import apiResponse from '../utils/apiResponse.js';
 import { uploadToCloudinary } from '../config/cloudinary.js';
+import {
+  getDemoChats,
+  getDemoChatById,
+  accessOrCreateDemoChat,
+  createDemoGroupChat
+} from '../utils/demoStore.js';
 
 export const getMyChats = async (req, res, next) => {
   try {
+    const isDemoUser = req.user._id === '65c9155c4c8942d28d14828a';
+    if (mongoose.connection.readyState !== 1 || isDemoUser) {
+      return apiResponse(res, 200, 'Chats fetched', { chats: getDemoChats(req.user._id) });
+    }
+
     const chats = await Chat.find({ participants: req.user._id })
       .populate('participants', 'username displayName avatar status lastSeen')
       .populate({ path: 'lastMessage', select: 'content type sender createdAt isDeleted', populate: { path: 'sender', select: 'username displayName' } })
@@ -25,6 +37,11 @@ export const accessOrCreateChat = async (req, res, next) => {
     const { userId } = req.body;
     if (!userId) throw new ApiError('Target user ID required.', 400);
     if (userId === req.user._id.toString()) throw new ApiError('Cannot chat with yourself.', 400);
+
+    if (mongoose.connection.readyState !== 1) {
+      const chat = accessOrCreateDemoChat(userId, req.user._id);
+      return apiResponse(res, 200, 'Chat found', { chat });
+    }
 
     const targetUser = await User.findById(userId);
     if (!targetUser) throw new ApiError('User not found.', 404);
@@ -50,6 +67,11 @@ export const createGroupChat = async (req, res, next) => {
     if (!name) throw new ApiError('Group name is required.', 400);
     if (!participantIds || participantIds.length < 2) throw new ApiError('Group needs at least 3 members.', 400);
 
+    if (mongoose.connection.readyState !== 1) {
+      const chat = createDemoGroupChat({ name, participantIds, description, currentUserId: req.user._id });
+      return apiResponse(res, 201, 'Group created', { chat });
+    }
+
     const allIds = [...new Set([...participantIds, req.user._id.toString()])];
     const chat = await Chat.create({
       name, isGroup: true, description: description || '',
@@ -63,6 +85,13 @@ export const createGroupChat = async (req, res, next) => {
 
 export const getChatById = async (req, res, next) => {
   try {
+    const isDemoUser = req.user._id === '65c9155c4c8942d28d14828a';
+    if (mongoose.connection.readyState !== 1 || isDemoUser) {
+      const chat = getDemoChatById(req.params.id);
+      if (!chat) throw new ApiError('Chat not found.', 404);
+      return apiResponse(res, 200, 'Chat fetched', { chat });
+    }
+
     const chat = await Chat.findOne({ _id: req.params.id, participants: req.user._id })
       .populate('participants', 'username displayName avatar status lastSeen bio')
       .populate({ path: 'pinnedMessages', populate: { path: 'sender', select: 'username displayName avatar' } })

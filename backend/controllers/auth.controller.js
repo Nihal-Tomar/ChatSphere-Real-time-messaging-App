@@ -99,58 +99,29 @@ export const login = async (req, res, next) => {
 // ─── Demo Guest Login ────────────────────────────────────────────────────────
 export const demoLogin = async (req, res, next) => {
   try {
-    if (mongoose.connection.readyState !== 1) {
-      // Mock demo user session if DB is not currently connected
-      const mockId = new mongoose.Types.ObjectId();
-      const mockUser = {
-        _id: mockId,
-        username: 'alex_linear',
-        email: 'alex@chatsphere.io',
-        displayName: 'Alex Rivers',
-        avatar: { url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' },
-        bio: 'Staff Product Designer & ChatSphere Explorer',
-        status: 'online',
-        statusMessage: 'Designing the future of communication 🚀',
-        lastSeen: new Date(),
-        createdAt: new Date(),
-      };
-      const token = generateToken(mockId);
-      const refreshToken = generateRefreshToken(mockId);
-      return apiResponse(res, 200, 'Logged in as Demo Guest', {
-        user: mockUser,
-        token,
-        refreshToken,
-        isDemoSession: true,
-      });
-    }
+    const mockId = '65c9155c4c8942d28d14828a';
+    const mockUser = {
+      _id: mockId,
+      username: 'alex_linear',
+      email: 'alex@chatsphere.io',
+      displayName: 'Alex Rivers',
+      avatar: { url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' },
+      bio: 'Staff Product Designer & ChatSphere Explorer',
+      status: 'online',
+      statusMessage: 'Designing the future of communication 🚀',
+      lastSeen: new Date(),
+      createdAt: new Date(),
+      toPublicProfile() { return this; },
+    };
 
-    // DB is connected: find or create demo user
-    let user = await User.findOne({ username: 'alex_linear' }).select('+refreshTokens');
-    if (!user) {
-      user = await User.create({
-        username: 'alex_linear',
-        email: 'alex@chatsphere.io',
-        password: 'DemoUser123!Secure',
-        displayName: 'Alex Rivers',
-        bio: 'Staff Product Designer & ChatSphere Explorer',
-        avatar: { url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' },
-        status: 'online',
-        statusMessage: 'Designing the future of communication 🚀',
-      });
-    }
-
-    const token = generateToken(user._id);
-    const refreshToken = generateRefreshToken(user._id);
-
-    user.refreshTokens.push(refreshToken);
-    user.status = 'online';
-    user.lastSeen = new Date();
-    await user.save({ validateBeforeSave: false });
+    const token = generateToken({ ...mockUser, isDemoSession: true });
+    const refreshToken = generateRefreshToken(mockId);
 
     return apiResponse(res, 200, 'Logged in as Demo Guest', {
-      user: user.toPublicProfile(),
+      user: mockUser,
       token,
       refreshToken,
+      isDemoSession: true,
     });
   } catch (err) {
     next(err);
@@ -160,6 +131,10 @@ export const demoLogin = async (req, res, next) => {
 // ─── Logout ──────────────────────────────────────────────────────────────────
 export const logout = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return apiResponse(res, 200, 'Logged out successfully');
+    }
+
     const { refreshToken } = req.body;
     const user = await User.findById(req.user._id).select('+refreshTokens');
     if (user) {
@@ -184,6 +159,12 @@ export const refreshAccessToken = async (req, res, next) => {
     const { verifyToken } = await import('../utils/jwt.utils.js');
     const decoded = verifyToken(refreshToken);
 
+    if (mongoose.connection.readyState !== 1) {
+      const newToken = generateToken({ id: decoded.id });
+      const newRefreshToken = generateRefreshToken({ id: decoded.id });
+      return apiResponse(res, 200, 'Token refreshed', { token: newToken, refreshToken: newRefreshToken });
+    }
+
     const user = await User.findById(decoded.id).select('+refreshTokens');
     if (!user || !user.refreshTokens.includes(refreshToken)) {
       throw new ApiError('Invalid refresh token.', 401);
@@ -205,7 +186,8 @@ export const refreshAccessToken = async (req, res, next) => {
 // ─── Get current user ────────────────────────────────────────────────────────
 export const getMe = async (req, res, next) => {
   try {
-    return apiResponse(res, 200, 'User fetched', { user: req.user.toPublicProfile() });
+    const profile = typeof req.user.toPublicProfile === 'function' ? req.user.toPublicProfile() : req.user;
+    return apiResponse(res, 200, 'User fetched', { user: profile });
   } catch (err) {
     next(err);
   }

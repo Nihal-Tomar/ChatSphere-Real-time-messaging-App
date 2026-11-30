@@ -1,14 +1,21 @@
+import mongoose from 'mongoose';
 import User from '../models/User.model.js';
 import ApiError from '../utils/apiError.js';
 import apiResponse from '../utils/apiResponse.js';
 import { uploadToCloudinary, deleteFromCloudinary } from '../config/cloudinary.js';
 import { redisSet, redisDel } from '../config/redis.js';
+import { searchDemoUsers } from '../utils/demoStore.js';
 
 // ─── Search users ─────────────────────────────────────────────────────────────
 export const searchUsers = async (req, res, next) => {
   try {
     const { q = '', page = 1, limit = 20 } = req.query;
     if (!q.trim()) return apiResponse(res, 200, 'Search results', { users: [] });
+
+    if (mongoose.connection.readyState !== 1) {
+      const results = searchDemoUsers(q);
+      return apiResponse(res, 200, 'Search results (Demo Mode)', { users: results });
+    }
 
     const skip = (Number(page) - 1) * Number(limit);
     const users = await User.find({
@@ -29,6 +36,10 @@ export const searchUsers = async (req, res, next) => {
 // ─── Get user by ID ───────────────────────────────────────────────────────────
 export const getUserById = async (req, res, next) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return apiResponse(res, 200, 'User found', { user: req.user });
+    }
+
     const user = await User.findById(req.params.id)
       .select('username displayName avatar status lastSeen bio statusMessage')
       .lean();
@@ -43,6 +54,17 @@ export const getUserById = async (req, res, next) => {
 export const updateProfile = async (req, res, next) => {
   try {
     const { displayName, bio, statusMessage } = req.body;
+
+    if (mongoose.connection.readyState !== 1) {
+      const updated = {
+        ...req.user,
+        displayName: displayName || req.user.displayName,
+        bio: bio !== undefined ? bio : req.user.bio,
+        statusMessage: statusMessage !== undefined ? statusMessage : req.user.statusMessage,
+      };
+      return apiResponse(res, 200, 'Profile updated (Demo Mode)', { user: updated });
+    }
+
     const user = await User.findById(req.user._id);
 
     if (displayName !== undefined) user.displayName = displayName;
